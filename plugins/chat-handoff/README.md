@@ -19,8 +19,8 @@ Long chats rot: the fuller the context window, the more details Claude misses. C
 One plain-text markdown prompt with:
 
 - how to use it, then Goal, Context, Decisions and rules, Progress (done / in progress / not started), What was tried and failed, Current state, Next steps, Open questions: written by Claude over the whole chat (a fork of the chat, so the cached prefix is reused where it is still warm).
-- the working tree: branch, uncommitted changes, recent commits.
-- appendices read straight from the transcript, not from memory: files created or changed, files read, skills and slash commands, tools and subagents, links and searches. Shell commands are left out on purpose, since they are where tokens and passwords get typed.
+- the working tree: branch, uncommitted changes, the commits made since the chat began, recent commits. Git is read *before* Claude writes the handoff and handed to it, so a change you committed yourself (with the app's commit button, say) is reported as committed, not as still to do. The chat's starting commit is recorded when the session starts; on a chat the mod joined partway, it counts from when the mod loaded. Git is optional: outside a git folder, or without git installed, the handoff is written the same way and this section says only that no git state was recorded.
+- appendices read straight from the transcript, not from memory: files created or changed (plus any file git saw change since the chat began that no Edit/Write touched, such as one rewritten with `sed -i`), files read, skills and slash commands, tools and subagents, links and searches. Shell commands are left out on purpose, since they are where tokens and passwords get typed.
 - a `Secrets needed` section that names each credential the work needs (never its value), and tells the new session to ask you to set it as an environment variable or in a git-ignored `.env` file, not to paste it into the chat.
 
 It is also saved to `~/.claude/handoffs/<date>-<session>.md`, so you can send the file to a teammate, or paste the text from `/handoff show`.

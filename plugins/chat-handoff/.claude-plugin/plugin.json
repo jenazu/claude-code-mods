@@ -1,6 +1,6 @@
 {
   "name": "chat-handoff",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Moves a long chat into a fresh one without losing context: at 250k tokens, when the cache goes cold, or on /handover it writes a detailed handoff prompt and shows a button to start the fresh chat.",
   "author": {
     "name": "Cisco Vieira",

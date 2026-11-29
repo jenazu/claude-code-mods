@@ -2,8 +2,17 @@ import type { SessionMessage } from 'claude-code'
 
 // What the chat touched, read from the transcript itself (not left to the model's memory): files, skills,
 // slash commands, tools, links and shell commands. The handoff prompt carries this as its appendix.
+export type FileFact = {
+  path: string
+  reads: number
+  edits: number
+  writes: number
+  // Git saw it change since the chat began, though no Edit/Write did it (a shell command such as `sed -i`).
+  onDisk?: boolean
+}
+
 export type Facts = {
-  files: { path: string; reads: number; edits: number; writes: number }[]
+  files: FileFact[]
   skills: string[]
   commands: string[]
   tools: { name: string; count: number }[]
@@ -31,7 +40,7 @@ const addUnique = (list: string[], value: string) => {
 }
 
 export const extractFacts = (messages: readonly SessionMessage[]): Facts => {
-  const files = new Map<string, { path: string; reads: number; edits: number; writes: number }>()
+  const files = new Map<string, FileFact>()
   const tools = new Map<string, number>()
   const skills: string[] = []
   const commands: string[] = []
@@ -140,12 +149,35 @@ export const extractFacts = (messages: readonly SessionMessage[]): Facts => {
   }
 }
 
+const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+// Files git reports changed since the chat began (`changed`, relative to `top`, the repository root). A file
+// the transcript only read, or never named, was changed some other way, usually a shell command: it moves
+// to Appendix A, so the list of changed files matches what is on disk.
+export const addDiskChanges = (facts: Facts, top: string, changed: readonly string[]): Facts => {
+  const files = facts.files.map(f => ({ ...f }))
+
+  for (const rel of changed) {
+    const abs = `${top.replace(/[\\/]$/, '')}/${rel}`
+    const row = files.find(f => norm(f.path) === norm(abs) || norm(f.path) === norm(rel))
+
+    if (!row) {
+      files.unshift({ path: abs, reads: 0, edits: 0, writes: 0, onDisk: true })
+    } else if (!row.edits && !row.writes) {
+      row.onDisk = true
+    }
+  }
+
+  return { ...facts, files }
+}
+
 const bullets = (items: string[], empty: string) => (items.length ? items.map(i => `- ${i}`).join('\n') : empty)
 
-const fileLine = (f: Facts['files'][number]) => {
+const fileLine = (f: FileFact) => {
   const did = [
     f.writes ? `created or overwritten ${f.writes}x` : '',
     f.edits ? `edited ${f.edits}x` : '',
+    f.onDisk ? 'changed on disk by a shell command (seen by git)' : '',
     f.reads ? `read ${f.reads}x` : '',
   ]
     .filter(Boolean)
@@ -155,8 +187,8 @@ const fileLine = (f: Facts['files'][number]) => {
 }
 
 export const renderFacts = (f: Facts): string => {
-  const changed = f.files.filter(x => x.writes || x.edits)
-  const readOnly = f.files.filter(x => !x.writes && !x.edits)
+  const changed = f.files.filter(x => x.writes || x.edits || x.onDisk)
+  const readOnly = f.files.filter(x => !x.writes && !x.edits && !x.onDisk)
   const mcp = f.tools.filter(t => t.name.startsWith('mcp__'))
   const builtin = f.tools.filter(t => !t.name.startsWith('mcp__'))
   const line = (t: { name: string; count: number }) => `${t.name} x${t.count}`

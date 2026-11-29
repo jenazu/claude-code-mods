@@ -14,6 +14,8 @@ declare module 'claude-code' {
       atTurns: number
       error: string
       isHidden: boolean
+      // The commit HEAD pointed at when this chat began, '' outside git or before the first read.
+      startHead: string
     }
   }
 }

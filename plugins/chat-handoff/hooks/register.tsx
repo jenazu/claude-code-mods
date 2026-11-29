@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Reason } from '../types'
-import { extractFacts, renderFacts } from './facts'
+import { addDiskChanges, extractFacts, renderFacts } from './facts'
 import { redactSecrets } from './redact'
 
 // Hand off once the chat holds this many tokens. Measured as Cache Clock measures it: the prompt tokens
@@ -27,6 +27,8 @@ const words = atom({ plugin: 'chat-handoff', key: 'words' } as const, 0)
 const atTurns = atom({ plugin: 'chat-handoff', key: 'atTurns' } as const, 0)
 const error = atom({ plugin: 'chat-handoff', key: 'error' } as const, '')
 const isHidden = atom({ plugin: 'chat-handoff', key: 'isHidden' } as const, false)
+// The commit HEAD pointed at when this chat began, '' outside git: what the chat changed is measured from it.
+const startHead = atom({ plugin: 'chat-handoff', key: 'startHead' } as const, '')
 
 const WHY: Record<string, string> = {
   tokens: 'the chat passed 250k tokens',
@@ -117,7 +119,15 @@ const git = async ($: EngineInterface, argv: string[]) => {
   }
 }
 
-const renderTranscript = async ($: EngineInterface) => {
+const gitOk = async ($: EngineInterface, argv: string[]) => {
+  try {
+    return (await $.process.run(['git', ...argv], { timeoutMs: 8000 })).exitCode === 0
+  } catch {
+    return false
+  }
+}
+
+const renderTranscript =async ($: EngineInterface) => {
   const messages = await $.session.messages()
   const lines = messages.map(m => {
     const uses = m.toolUses.map(u => `[tool ${u.tool} ${JSON.stringify(u.input).slice(0, 300)}${u.text ? ` -> ${u.text.slice(0, 400)}` : ''}]`)
@@ -136,7 +146,44 @@ const renderTranscript = async ($: EngineInterface) => {
   return `${all.slice(0, head)}\n\n[... middle of the chat left out to fit ...]\n\n${all.slice(all.length - (FALLBACK_CHARS - head))}`
 }
 
-const stripFence = (text: string) => text.trim().replace(/^```(?:markdown|md)?\n/, '').replace(/\n```$/, '').trim()
+const indent = (text: string, empty = 'none') => (text ? text.split('\n').map(l => `  ${l}`).join('\n') : `  ${empty}`)
+
+// What git says right now. It is read before the handoff is written and handed to the writer, so a change the
+// user committed after the chat last talked about it is not reported as uncommitted.
+const readGit = async ($: EngineInterface) => {
+  const head = await git($, ['rev-parse', 'HEAD'])
+  const since = await read($, startHead)
+  const isKnown = since !== '' && head !== '' && (await gitOk($, ['cat-file', '-e', `${since}^{commit}`]))
+  const range = isKnown && since !== head ? `${since}..HEAD` : ''
+
+  return {
+    top: await git($, ['rev-parse', '--show-toplevel']),
+    branch: await git($, ['rev-parse', '--abbrev-ref', 'HEAD']),
+    dirty: await git($, ['status', '--short']),
+    log: await git($, ['log', '--oneline', '-8']),
+    since: isKnown ? since.slice(0, 7) : '',
+    // Commits made while this chat ran, each with the files it holds.
+    commits: range ? await git($, ['log', '--format=%h %s', '--name-only', range]) : '',
+    // Tracked files that differ from the chat's starting commit, committed or not.
+    changed: isKnown ? (await git($, ['diff', '--name-only', since])).split('\n').filter(Boolean) : [],
+  }
+}
+
+type GitState = Awaited<ReturnType<typeof readGit>>
+
+const gitNote = (g: GitState) =>
+  g.branch
+    ? [
+        '',
+        'Checked on disk with git just now. Trust this over your memory of the chat, and make "Progress", "Current state" and "Next steps" agree with it:',
+        `- branch: ${g.branch}`,
+        `- uncommitted changes:\n${indent(g.dirty)}`,
+        g.since ? `- commits made since this chat began (at ${g.since}), with their files:\n${indent(g.commits)}` : '- commits made since this chat began: unknown',
+        'If a change from the chat is in one of those commits, it is committed (perhaps by the user, outside the chat): say so and do not list committing it as a next step.',
+      ].join('\n')
+    : ''
+
+const stripFence =(text: string) => text.trim().replace(/^```(?:markdown|md)?\n/, '').replace(/\n```$/, '').trim()
 
 const generate = async ($: EngineInterface, why: Reason) => {
   if (isWorking) {
@@ -163,10 +210,12 @@ const generate = async ($: EngineInterface, why: Reason) => {
       return
     }
 
-    const facts = extractFacts(messages)
+    const g = await readGit($)
+    const facts = g.top ? addDiskChanges(extractFacts(messages), g.top, g.changed) : extractFacts(messages)
     const cache = await readCache($)
+    const prompt = `${FORK_PROMPT}${gitNote(g)}`
     let body = ''
-    const forked = await $.model.fork({ prompt: FORK_PROMPT })
+    const forked = await $.model.fork({ prompt })
 
     if (forked.isAnswered) {
       body = stripFence(forked.text)
@@ -174,7 +223,7 @@ const generate = async ($: EngineInterface, why: Reason) => {
       // A resumed or fresh chat has no snapshot to fork: hand the rendered transcript to a separate call.
       const asked = await $.model.complete({
         model: 'sonnet',
-        system: FORK_PROMPT,
+        system: prompt,
         prompt: `Here is the whole conversation to hand off:\n\n${await renderTranscript($)}`,
         effort: 'medium',
         timeoutMs: 300_000,
@@ -191,9 +240,6 @@ const generate = async ($: EngineInterface, why: Reason) => {
 
     const now = await $.clock.now()
     const root = await $.session.root()
-    const branch = await git($, ['rev-parse', '--abbrev-ref', 'HEAD'])
-    const dirty = await git($, ['status', '--short'])
-    const log = await git($, ['log', '--oneline', '-8'])
     const model = await $.session.model()
     const sessionId = await $.session.id()
     const header = [
@@ -211,11 +257,15 @@ const generate = async ($: EngineInterface, why: Reason) => {
       '5. Secret values were taken out of this handoff on purpose. Before a step that needs one listed under "Secrets needed", ask the user whether it is already set; if not, ask them to set it themselves as an environment variable or in a .env file that git ignores. Never ask them to paste a token or password into the chat.',
       '',
     ].join('\n')
-    const tree = [
+    // Outside git the handoff works the same; it only says there is no git state, rather than "no changes".
+    const tree = !g.branch
+      ? '## Working tree\n- not a git folder (or git is not installed): no git state was recorded. The files the chat touched are in the appendices.'
+      : [
       '## Working tree',
-      `- branch: ${branch || 'unknown (not a git folder)'}`,
-      `- uncommitted changes:\n${dirty ? dirty.split('\n').slice(0, 40).map(l => `  ${l}`).join('\n') : '  none'}`,
-      `- recent commits:\n${log ? log.split('\n').map(l => `  ${l}`).join('\n') : '  none'}`,
+      `- branch: ${g.branch}`,
+      `- uncommitted changes:\n${indent(g.dirty.split('\n').slice(0, 40).join('\n'))}`,
+      ...(g.since ? [`- commits made since this chat began (at ${g.since}):\n${indent(g.commits.split('\n').filter(l => /^[0-9a-f]{7,} /.test(l)).join('\n'))}`] : []),
+      `- recent commits:\n${indent(g.log)}`,
     ].join('\n')
     // The last of three layers against leaked secrets: whatever the model or the transcript let through.
     const text = redactSecrets(`${header}\n${body}\n\n${tree}\n\n${renderFacts(facts)}\n`)
@@ -358,6 +408,12 @@ export const register: Register = on => {
       await update($, status, () => 'idle')
     }
 
+    // A reload runs this again: keep the commit the chat really began at.
+    if (!(await read($, startHead))) {
+      const head = await git($, ['rev-parse', 'HEAD'])
+      await update($, startHead, () => head)
+    }
+
     $.clock.every(TICK_MS, () => {
       void check($)
     })
@@ -398,6 +454,8 @@ export const register: Register = on => {
       await update($, status, () => 'idle')
       await update($, draft, () => '')
       await update($, savedPath, () => '')
+      const head = await git($, ['rev-parse', 'HEAD'])
+      await update($, startHead, () => head)
     }
 
     return next(e)

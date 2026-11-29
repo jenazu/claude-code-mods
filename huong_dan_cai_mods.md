@@ -186,7 +186,7 @@ Giữ ấm **tốn usage** (mỗi chu kỳ gửi một ping ẩn). Nó tự dừ
 - Mod tự **gợi ý** (hiện nút `Write handoff`, chưa tốn gì cho tới khi bạn bấm) khi:
   - chat đạt khoảng **250.000 token**, hoặc
   - cache đã nguội và chat lớn hơn 50.000 token (cần `cache-clock`).
-- Bản bàn giao gồm mục tiêu, quyết định, tiến độ, việc đã thử thất bại, bước tiếp theo, trạng thái git, danh sách file đã đọc/sửa. Nó được lưu tại `%USERPROFILE%\.claude\handoffs\<ngày>-<phiên>.md`.
+- Bản bàn giao gồm mục tiêu, quyết định, tiến độ, việc đã thử thất bại, bước tiếp theo, trạng thái git (kể cả các commit tạo ra trong lúc chat, nên thay đổi bạn đã tự commit sẽ không bị ghi là "chưa commit"), danh sách file đã đọc/sửa (gồm cả file bị sửa bằng lệnh shell như `sed -i`, nhờ đối chiếu với git). Nó được lưu tại `%USERPROFILE%\.claude\handoffs\<ngày>-<phiên>.md`.
 - **Cách chuyển sang chat mới:** bấm `Copy` (hoặc `/handover copy`), mở một phiên Claude Code mới, dán vào rồi gửi. Bản này không có nút `Start fresh chat` nên không tự đóng chat hiện tại.
 - Giá trị bí mật (mật khẩu, token, API key) được thay bằng `<REDACTED>`. Mục **Secrets needed** chỉ ghi *tên* biến cần có. **Vẫn nên đọc lại trước khi gửi cho người khác.**
 - Nếu `/handoff` bị plugin khác chiếm thì dùng `/handover`.
