@@ -60,14 +60,14 @@ const aim = (input: Record<string, unknown>) => {
 }
 
 export const register: Register = on => {
+  // The panel opens by itself once per prompt, at its first subagent, so a closed panel stays closed for the rest of that job.
+  let openedThisPrompt = false
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'helper-desk',
       description: 'Open the subagent panel (live cards, click one to open its session)',
     })
-    // Opens by itself; the person closes it when they like. Unasked, the engine places it only on a wide enough terminal.
-    void $.ui.open({ id: PANE, title: 'Helper Desk' })
-
     // Redraw once a second while an agent runs, so spinners and clocks move. Nothing redraws when all are idle.
     $.clock.every(TICK_MS, () => {
       void (async () => {
@@ -89,6 +89,7 @@ export const register: Register = on => {
   // A new prompt is a new job: finished agents of the last one go, running ones stay.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'composer' && !e.command && !e.isMeta) {
+      openedThisPrompt = false
       await update($, cards, list => list.filter(c => c.status === 'running'))
     }
 
@@ -111,6 +112,12 @@ export const register: Register = on => {
         note: 'starting',
       }
       await update($, cards, list => [...list, card].slice(-40))
+
+      // Without focus, so typing stays in the chat. Unasked, the engine places it only on a wide enough terminal.
+      if (!openedThisPrompt) {
+        openedThisPrompt = true
+        void $.ui.open({ id: PANE, title: 'Helper Desk' })
+      }
     }
 
     return started

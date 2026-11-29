@@ -159,7 +159,7 @@ Giới hạn: chỉ ghi lại thay đổi qua công cụ `Edit`/`Write` của Cl
 
 ### helper-desk
 
-- Khung bên cạnh tự mở khi bắt đầu phiên nếu cửa sổ terminal đủ rộng (từ 144 cột). Gõ `/helper-desk` để mở ở mọi độ rộng.
+- Khung bên cạnh chỉ tự mở khi có subagent đầu tiên chạy (mỗi lượt prompt một lần), nếu cửa sổ terminal đủ rộng (từ 144 cột). Gõ `/helper-desk` để mở ở mọi độ rộng.
 - Thử: nhờ Claude "dùng 2 subagent song song để đếm số từ trong README và liệt kê các file". Mỗi subagent sẽ hiện một thẻ chạy rồi chuyển sang hoàn thành.
 - Bản này đã bỏ thanh task phía trên ô prompt, vì ứng dụng Claude desktop đã hiện danh sách task.
 
@@ -233,7 +233,7 @@ Sau mọi thay đổi, **mở phiên mới** để kiểm tra.
 | `install.ps1 cannot be loaded because running scripts is disabled` | Chạy lệnh `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` trong cùng cửa sổ rồi thử lại |
 | `unknown mod: ...` | Gõ sai tên mod, hoặc không đứng trong thư mục `claude-code-mods` khi chạy script |
 | Không thấy đồng hồ của cache-clock | Kiểm tra `node --version`; đồng hồ chỉ hiện sau khi Claude trả lời xong ít nhất một lần |
-| Khung helper-desk không tự mở | Cửa sổ quá hẹp (dưới 144 cột): kéo rộng ra hoặc gõ `/helper-desk` |
+| Khung helper-desk không tự mở | Chưa có subagent nào chạy (khung chỉ tự mở khi có subagent), hoặc cửa sổ quá hẹp (dưới 144 cột): kéo rộng ra hoặc gõ `/helper-desk` |
 | Không có gợi ý bàn giao khi cache nguội | Cần cài và bật `cache-clock`, và chat phải lớn hơn 50.000 token |
 | Mod hiện hai lần | Đã cài bằng cả hai cách: gỡ một bản |
 
