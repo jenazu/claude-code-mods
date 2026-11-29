@@ -171,8 +171,8 @@ Giới hạn: chỉ ghi lại thay đổi qua công cụ `Edit`/`Write` của Cl
 
 | Lệnh | Tác dụng |
 |---|---|
-| `/keep warm` | Bật giữ ấm, hỏi thời gian (mặc định 40 phút, tối đa 2 giờ) |
-| `/keep warm 25` hoặc `/keep warm 1h` | Bật luôn với thời gian đã chọn |
+| `/keep warm` | Bật giữ ấm, hỏi thời gian (cache 1 giờ: mặc định 2 giờ; cache 5 phút: mặc định 40 phút; tối đa 8 giờ) |
+| `/keep warm 25`, `/keep warm 2h` hoặc `/keep warm 1h30` | Bật luôn với thời gian đã chọn |
 | `/keep off` | Tắt giữ ấm |
 | `/keep-warm` | Bật/tắt nhanh |
 

@@ -5,12 +5,18 @@ const GREEN = 'success'
 const AMBER = 'warning'
 const RED = 'error'
 const MINUTE = 60_000
-// How long keep warm runs when the person takes the default. With a 5-minute cache, 40 minutes of pings
-// cost about as much as one cold re-cache, so it is roughly where keeping warm stops paying.
+// Cache dài (>= 1 giờ, thường là tài khoản Claude): ping rất rẻ (~0,1N mỗi giờ so với ~2N khi để nguội),
+// nên mặc định giữ 2 giờ. Cache ngắn (5 phút, API key): 40 phút ping tốn ngang một lần nạp lại, nên dừng ở đó.
+const LONG_CACHE_MS = 60 * MINUTE
 const DEFAULT_KEEP_MS = 40 * MINUTE
-// Keep warm never runs longer than this, whatever is typed.
-const MAX_KEEP_MS = 2 * 60 * MINUTE
-const KEEP_CHOICES = ['40 min (default)', '15 min', '60 min', 'Cancel']
+const DEFAULT_LONG_KEEP_MS = 120 * MINUTE
+// Không bao giờ giữ ấm quá mức này, dù gõ gì.
+const MAX_KEEP_MS = 8 * 60 * MINUTE
+const CANCEL = 'Huỷ'
+// Giá tương đối so với giá input thường: đọc cache 0,1; viết lại cache 5 phút 1,25; viết lại cache 1 giờ 2.
+const READ_COST = 0.1
+const LONG_CACHE_COST = 2
+const SHORT_CACHE_COST = 1.25
 const TICK_MS = 1000
 // The countdown redraws every second only near the end; before that, every 15 seconds is enough.
 const CLOSE_MS = 2 * MINUTE
@@ -38,16 +44,46 @@ const formatClock = (ms: number) => {
 }
 
 // Far from the end the band redraws only every 15 seconds, so it shows whole minutes there, not stale seconds.
-const formatLeft = (ms: number) => (ms > CLOSE_MS ? `~${Math.ceil(ms / MINUTE)} min` : formatClock(ms))
+const formatLeft = (ms: number) => (ms > CLOSE_MS ? `~${Math.ceil(ms / MINUTE)} phút` : formatClock(ms))
 
-// The minutes in an answer such as '40 min (default)', '25' or '1h'; undefined for anything else.
+// Số phút trong câu trả lời như '2h (mặc định)', '40 phút', '25', '1h', '1,5h', '1h30' hay '2 giờ'; undefined nếu không hiểu.
 export const minutesOf = (answer: string): number | undefined => {
   const text = answer.trim().toLowerCase()
-  const hours = /^(\d+(?:[.,]\d+)?)\s*h/.exec(text)
+  const hours = /^(\d+(?:[.,]\d+)?)\s*(?:h|gi[^\s\d]{0,3})(?:\s*(\d{1,2}))?/.exec(text)
   const minutes = /^(\d+)/.exec(text)
-  const value = hours ? Number(hours[1]!.replace(',', '.')) * 60 : minutes ? Number(minutes[1]) : NaN
+  const value = hours
+    ? Number(hours[1]!.replace(',', '.')) * 60 + (hours[2] ? Number(hours[2]) : 0)
+    : minutes
+      ? Number(minutes[1])
+      : NaN
 
   return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), MAX_KEEP_MS / MINUTE) : undefined
+}
+
+// 120 -> '2 giờ', 90 -> '1h30', 40 -> '40 phút'.
+const formatMinutes = (min: number) =>
+  min < 60 ? `${min} phút` : min % 60 === 0 ? `${min / 60} giờ` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`
+
+const defaultKeepMs = (ttl: number) => (ttl >= LONG_CACHE_MS ? DEFAULT_LONG_KEEP_MS : DEFAULT_KEEP_MS)
+
+// Số ping dự kiến khi giữ ấm `length` ms: mỗi ping cách nhau một vòng đời cache trừ biên an toàn.
+const pingsFor = (length: number, ttl: number) => Math.floor(length / Math.max(ttl - marginOf(ttl), MINUTE))
+
+// Các mốc đưa ra khi hỏi: chỉ những mốc dài hơn vòng đời cache mới có ping (ngắn hơn thì vô nghĩa).
+const choicesFor = (ttl: number, tokens: number) => {
+  const minutes = ttl >= LONG_CACHE_MS ? [120, 240, 480] : [40, 15, 60]
+  const first = defaultKeepMs(ttl) / MINUTE
+
+  return [
+    ...minutes.map(min => {
+      const pings = pingsFor(min * MINUTE, ttl)
+      const cost = tokens > 0 ? ` ≈ ${formatTokens(Math.round(pings * tokens * READ_COST))} token` : ''
+      const text = min >= 60 ? `${min / 60}h` : `${min} phút`
+
+      return `${text}${min === first ? ' (mặc định)' : ''} · ${pings} ping${cost}`
+    }),
+    CANCEL,
+  ]
 }
 
 const formatTokens = (n: number) =>
@@ -110,46 +146,53 @@ const stopKeepWarm = async ($: EngineInterface, why: string) => {
   }
 
   await update($, keepWarmSince, () => 0)
-  $.ui.toast(`Keep warm stopped: ${why}.`)
+  $.ui.toast(`Đã dừng giữ ấm: ${why}.`)
 }
 
-// Switches keep warm on for `minutes`, or asks how long when none was typed. Keep warm spends usage, so it
-// never starts without the person choosing a length (or taking the 40-minute default in the question).
+// Bật giữ ấm trong `minutes` phút, hoặc hỏi thời gian nếu chưa gõ. Giữ ấm tốn usage nên không bao giờ tự bật
+// mà người dùng chưa chọn thời gian (hoặc nhận mặc định trong câu hỏi).
 const startKeepWarm = async ($: EngineInterface, minutes?: number): Promise<string> => {
   const ttl = await read($, ttlMs)
   const last = await read($, lastRequestAt)
 
   if (ttl === 0 || last === 0) {
-    return 'Cache lifetime not known yet. Send a message first; the next reply shows it.'
+    return 'Chưa biết thời hạn cache. Hãy gửi một tin nhắn trước; câu trả lời tiếp theo sẽ cho biết.'
   }
 
   if ((await $.clock.now()) >= last + ttl) {
-    return 'The cache is already cold, so a ping would only pay for a cold restart. Send your next message instead.'
+    return 'Cache đã nguội rồi, ping chỉ tốn tiền nạp lại. Hãy gửi tin nhắn tiếp theo thay vì giữ ấm.'
   }
 
   let chosen = minutes
 
   if (chosen === undefined) {
+    const tokens = await read($, contextTokens)
+    const isLong = ttl >= LONG_CACHE_MS
+    const cold = tokens > 0 ? ` (~${formatTokens(Math.round(tokens * (isLong ? LONG_CACHE_COST : SHORT_CACHE_COST)))} token quy đổi giá thường)` : ''
+
     try {
       const answer = await $.ui.ask(
-        `Keep this chat's cache warm? Each ping re-reads the whole chat from cache (about a tenth of its normal price). For how long?`,
-        { options: KEEP_CHOICES, header: 'Keep warm' },
+        `Lưu ý: cache của bạn sống ${formatClock(ttl)}${isLong ? ' (thường là tài khoản Claude)' : ' (thường là API key)'}. ` +
+          `Giữ ấm ngắn hơn mức này thì không có ping nào được gửi. Bạn có muốn duy trì lâu hơn không? ` +
+          `Mỗi ping đọc lại cả chat từ cache với giá khoảng 1/10; để nguội rồi nạp lại tốn khoảng gấp ${isLong ? LONG_CACHE_COST : SHORT_CACHE_COST} lần${cold}. ` +
+          `Chọn thời gian giữ ấm (hoặc gõ số phút, tối đa ${MAX_KEEP_MS / 60 / MINUTE} giờ):`,
+        { options: choicesFor(ttl, tokens), header: 'Giữ ấm' },
       )
 
-      if (answer === 'Cancel') {
-        return 'Keep warm stays off.'
+      if (answer === CANCEL) {
+        return 'Giữ ấm vẫn đang tắt.'
       }
 
-      chosen = minutesOf(answer) ?? DEFAULT_KEEP_MS / MINUTE
-    } catch {
-      return 'Keep warm stays off.'
+      chosen = minutesOf(answer) ?? defaultKeepMs(ttl) / MINUTE
+    } catch (error) {
+      return `Giữ ấm vẫn đang tắt (không hỏi được: ${String(error)}). Thử /keep warm 2h để bỏ qua câu hỏi.`
     }
   }
 
   const now = await $.clock.now()
 
   if (now >= last + ttl) {
-    return 'The cache went cold while you chose. Send your next message instead.'
+    return 'Cache đã nguội trong lúc bạn chọn. Hãy gửi tin nhắn tiếp theo thay vì giữ ấm.'
   }
 
   const length = chosen * MINUTE
@@ -161,8 +204,8 @@ const startKeepWarm = async ($: EngineInterface, minutes?: number): Promise<stri
   await update($, lastPing, () => '')
 
   return isLongCache
-    ? `Keep warm on for ${chosen} min. This cache lasts ${formatClock(ttl)}, longer than that, so it will most likely not need a single ping.`
-    : `Keep warm on for ${chosen} min: a hidden ping goes out about ${formatClock(marginOf(ttl))} before the cache runs out. It stops when you send a message or when the time is up.`
+    ? `Đã bật giữ ấm ${formatMinutes(chosen)}. Cache của bạn sống ${formatClock(ttl)}, dài hơn mức này nên gần như không cần ping nào. Muốn duy trì lâu hơn, gõ /keep warm ${formatMinutes(Math.ceil(ttl / MINUTE) * 2)} (hoặc số phút/giờ khác, tối đa ${MAX_KEEP_MS / 60 / MINUTE} giờ).`
+    : `Đã bật giữ ấm ${formatMinutes(chosen)} (~${pingsFor(length, ttl)} ping): ping ẩn được gửi khoảng ${formatClock(marginOf(ttl))} trước khi cache hết hạn. Tự dừng khi bạn gửi tin nhắn hoặc hết giờ.`
 }
 
 const ping = async ($: EngineInterface) => {
@@ -173,7 +216,7 @@ const ping = async ($: EngineInterface) => {
     const reply = await $.model.fork({ prompt: PING })
 
     if (!reply.isAnswered) {
-      await stopKeepWarm($, reply.reason === 'nothing-to-fork' ? 'nothing to keep warm yet' : `the ping failed (${reply.reason})`)
+      await stopKeepWarm($, reply.reason === 'nothing-to-fork' ? 'chưa có gì để giữ ấm' : `ping thất bại (${reply.reason})`)
 
       return
     }
@@ -182,10 +225,10 @@ const ping = async ($: EngineInterface) => {
     const wrote = reply.usage.cache_creation_input_tokens
     await update($, lastRequestAt, () => startedAt)
     await update($, pingCount, n => n + 1)
-    await update($, lastPing, () => `read ${formatTokens(read_)}${wrote > 1000 ? `, re-wrote ${formatTokens(wrote)} (it was already cold)` : ''}`)
+    await update($, lastPing, () => `đọc ${formatTokens(read_)}${wrote > 1000 ? `, ghi lại ${formatTokens(wrote)} (cache đã nguội trước đó)` : ''}`)
 
   } catch (error) {
-    await stopKeepWarm($, `the ping failed (${String(error)})`)
+    await stopKeepWarm($, `ping thất bại (${String(error)})`)
   } finally {
     isPinging = false
   }
@@ -206,11 +249,11 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'keep',
-      description: 'keep warm [minutes]: ping the chat just before its cache expires (asks how long, 40 min default). keep off: stop',
+      description: 'keep warm [phút|giờ]: ping chat ngay trước khi cache hết hạn (hỏi thời gian, mặc định 2 giờ với cache 1 giờ). keep off: dừng',
     })
     await $.command.register({
       name: 'keep-warm',
-      description: 'Toggle keep warm (hidden ping just before the prompt cache expires)',
+      description: 'Bật/tắt giữ ấm (ping ẩn ngay trước khi prompt cache hết hạn)',
     })
 
     // A session picked up mid-chat (a reload, a resume) has replies in its transcript already.
@@ -261,7 +304,7 @@ export const register: Register = on => {
         const length = await read($, keepWarmMs)
 
         if (now - since >= length) {
-          await stopKeepWarm($, `the ${Math.round(length / MINUTE)} minutes you chose are up`)
+          await stopKeepWarm($, `${formatMinutes(Math.round(length / MINUTE))} bạn chọn đã hết`)
 
           return
         }
@@ -272,7 +315,7 @@ export const register: Register = on => {
         if (ttl > 0 && remaining > 0 && remaining <= marginOf(ttl)) {
           await ping($)
         } else if (ttl > 0 && remaining <= 0) {
-          await stopKeepWarm($, 'the cache went cold')
+          await stopKeepWarm($, 'cache đã nguội')
         }
       })()
     })
@@ -283,32 +326,32 @@ export const register: Register = on => {
   on('command.run', { command: 'keep' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
 
-    // `/keep warm` asks how long; `/keep warm 25` (minutes) or `/keep warm 1h` does not.
+    // `/keep warm` hỏi thời gian; `/keep warm 25` (phút), `/keep warm 2h` hoặc `/keep warm 1h30` thì không.
     if (arg === 'warm' || arg.startsWith('warm ')) {
       const typed = arg.slice('warm'.length).trim()
       const minutes = typed ? minutesOf(typed) : undefined
 
       if (typed && minutes === undefined) {
-        return { text: 'Say how long in minutes, for example /keep warm 40, or /keep warm 1h.' }
+        return { text: 'Hãy nói rõ thời gian, ví dụ /keep warm 40 (phút), /keep warm 2h hoặc /keep warm 1h30.' }
       }
 
       return { text: await startKeepWarm($, minutes) }
     }
 
     if (arg === 'off' || arg === 'stop') {
-      await stopKeepWarm($, 'you switched it off')
+      await stopKeepWarm($, 'bạn đã tắt')
 
-      return { text: 'Keep warm is off.' }
+      return { text: 'Đã tắt giữ ấm.' }
     }
 
-    return { text: 'Use /keep warm (asks how long, 40 min by default), /keep warm 25 for 25 minutes, or /keep off to stop.' }
+    return { text: 'Dùng /keep warm (hỏi thời gian, mặc định 2 giờ với cache 1 giờ), /keep warm 25 để giữ 25 phút, /keep warm 2h để giữ 2 giờ, hoặc /keep off để dừng.' }
   })
 
   on('command.run', { command: 'keep-warm' }, async $ => {
     if ((await read($, keepWarmSince)) > 0) {
-      await stopKeepWarm($, 'you switched it off')
+      await stopKeepWarm($, 'bạn đã tắt')
 
-      return { text: 'Keep warm is off.' }
+      return { text: 'Đã tắt giữ ấm.' }
     }
 
     return { text: await startKeepWarm($) }
@@ -336,7 +379,7 @@ export const register: Register = on => {
   // Your next message ends keep warm.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'composer' && !e.isMeta) {
-      await stopKeepWarm($, 'you sent a message')
+      await stopKeepWarm($, 'bạn đã gửi tin nhắn')
     }
 
     return next(e)
@@ -386,11 +429,11 @@ export const register: Register = on => {
     const toggle = (
       <Button
         key="keep"
-        label={since > 0 ? 'Stop' : 'Keep warm'}
+        label={since > 0 ? 'Dừng' : 'Giữ ấm'}
         variant="secondary"
         onPress={async () => {
           if (since > 0) {
-            await stopKeepWarm($, 'you switched it off')
+            await stopKeepWarm($, 'bạn đã tắt')
           } else {
             $.ui.toast(await startKeepWarm($))
           }
@@ -402,7 +445,7 @@ export const register: Register = on => {
     if (running) {
       return stack(Box, below, (
         <Box paddingX={1} gap={1}>
-          <Text dimColor>⏱ Cache in use while Claude works</Text>
+          <Text dimColor>⏱ Cache đang được dùng khi Claude làm việc</Text>
           {hide}
         </Box>
       ))
@@ -411,7 +454,7 @@ export const register: Register = on => {
     if (ttl === 0) {
       return stack(Box, below, (
         <Box paddingX={1} gap={1}>
-          <Text dimColor>⏱ Cache timer: this reply showed no cache lifetime</Text>
+          <Text dimColor>⏱ Đồng hồ cache: lượt trả lời này chưa cho biết thời hạn cache</Text>
           {hide}
         </Box>
       ))
@@ -420,8 +463,8 @@ export const register: Register = on => {
     if (!isWarm) {
       return stack(Box, below, (
         <Box paddingX={1} gap={1}>
-          <Text color={RED} weight="bold">⏱ Cache cold</Text>
-          <Text dimColor>{`your next message re-caches about ${formatTokens(tokens)} tokens at full price`}</Text>
+          <Text color={RED} weight="bold">⏱ Cache đã nguội</Text>
+          <Text dimColor>{`tin nhắn tiếp theo sẽ nạp lại khoảng ${formatTokens(tokens)} token với giá đầy đủ`}</Text>
           {hide}
         </Box>
       ))
@@ -434,14 +477,14 @@ export const register: Register = on => {
     return stack(Box, below, (
       <Box flexDirection="column" paddingX={1}>
         <Box gap={1}>
-          <Text color={color} weight="bold">{`⏱ Cache warm ${formatLeft(remaining)}`}</Text>
-          <Text dimColor>{`(${label} lifetime)`}</Text>
+          <Text color={color} weight="bold">{`⏱ Cache còn ấm ${formatLeft(remaining)}`}</Text>
+          <Text dimColor>{`(thời hạn ${label})`}</Text>
           {toggle}
           {hide}
         </Box>
         {since > 0 && (
           <Text color={GREEN} wrap="truncate-end">
-            {`Keep warm on · stops in ${formatLeft((await read($, keepWarmMs)) - (now - since))} · ${pings} pings${ping_ ? ` · last ${ping_}` : ''}`}
+            {`Đang giữ ấm · dừng sau ${formatLeft((await read($, keepWarmMs)) - (now - since))} · ${pings} ping${ping_ ? ` · lần cuối ${ping_}` : ''}`}
           </Text>
         )}
       </Box>
