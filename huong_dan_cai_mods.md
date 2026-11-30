@@ -1,6 +1,6 @@
 # Hướng dẫn cài đặt 4 Mod cho Claude Code
 
-Hướng dẫn dành cho người mới, cài 4 mod trong bản fork `jenazu/claude-code-mods` (phiên bản 0.2.0):
+Hướng dẫn dành cho người mới, cài 4 mod trong bản fork `jenazu/claude-code-mods` (replay-theater 0.2.0, helper-desk 0.2.1, chat-handoff 0.3.0, cache-clock 0.3.0):
 
 | Mod | Dùng để làm gì | Lệnh chính | Có tốn thêm lượt gọi model không? |
 |---|---|---|---|

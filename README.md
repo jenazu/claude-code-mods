@@ -2,11 +2,11 @@
 
 See what changed. Follow the work. Keep long sessions readable.
 
-> **About this fork.** A fork of [FCisco95/claude-code-mods](https://github.com/FCisco95/claude-code-mods) with four mods changed (version 0.2.0):
+> **About this fork.** A fork of [FCisco95/claude-code-mods](https://github.com/FCisco95/claude-code-mods) with four mods changed (replay-theater 0.2.0, helper-desk 0.2.1, chat-handoff 0.3.0, cache-clock 0.3.0):
 > - **replay-theater**: an Edit's diff shows the real line numbers in the file.
-> - **helper-desk**: only the subagent cards; the task bar is gone, since the Claude desktop app already lists tasks.
+> - **helper-desk**: only the subagent cards; the task bar is gone, since the Claude desktop app already lists tasks. The panel opens by itself at the first subagent of a prompt, not at session start.
 > - **chat-handoff**: writes only when you ask, takes secret values out (names them under "Secrets needed" instead), and has no `Start fresh chat`: copy it and paste it into a new session.
-> - **cache-clock**: keep warm asks how long (40 minutes by default), and the countdown redraws far less often.
+> - **cache-clock**: keep warm asks how long, with choices that fit the cache lifetime (2 hours by default on a 1-hour cache, 40 minutes on a 5-minute one, at most 8 hours), and the countdown redraws far less often.
 
 Nine focused mods for developers who lose track of edits, subagents and context in long Claude Code sessions. Review changes, follow task progress and choose what stays on screen.
 

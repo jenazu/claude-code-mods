@@ -15,7 +15,7 @@
     {
       "name": "cache-clock",
       "source": "./plugins/cache-clock",
-      "description": "Countdown to a cold prompt cache, with an optional keep-warm ping that asks how long (40 min by default)."
+      "description": "Countdown to a cold prompt cache, with an optional keep-warm ping that asks how long (2 h by default on a 1-hour cache, 40 min on a 5-minute one)."
     },
     {
       "name": "chat-handoff",

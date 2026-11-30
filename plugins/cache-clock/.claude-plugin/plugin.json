@@ -1,6 +1,6 @@
 {
   "name": "cache-clock",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shows a countdown until this chat's prompt cache goes cold, and can keep it warm with a small hidden ping. Inspired by Karan Binsal's \"cache tax\" mod.",
   "author": {
     "name": "Cisco Vieira",
