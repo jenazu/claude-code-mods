@@ -1,6 +1,6 @@
-# Hướng dẫn cài đặt 4 Mod cho Claude Code
+# Hướng dẫn cài đặt 6 Mod cho Claude Code
 
-Hướng dẫn dành cho người mới, cài 4 mod trong bản fork `jenazu/claude-code-mods` (replay-theater 0.2.0, helper-desk 0.2.1, chat-handoff 0.3.0, cache-clock 0.3.0):
+Hướng dẫn dành cho người mới, cài 6 mod trong bản fork `jenazu/claude-code-mods` (replay-theater 0.2.0, helper-desk 0.2.1, chat-handoff 0.3.0, cache-clock 0.3.0, brain-dump 0.2.0, switchboard 0.2.0):
 
 | Mod | Dùng để làm gì | Lệnh chính | Có tốn thêm lượt gọi model không? |
 |---|---|---|---|
@@ -8,8 +8,10 @@ Hướng dẫn dành cho người mới, cài 4 mod trong bản fork `jenazu/cla
 | **helper-desk** | Bảng bên cạnh, mỗi subagent một thẻ: đang làm bước nào, model, token, thời gian | `/helper-desk` | Không (subagent vẫn dùng như bình thường) |
 | **chat-handoff** | Viết một "bản bàn giao" để dán sang phiên chat mới mà không mất ngữ cảnh | `/handover` | Có: mỗi lần viết bàn giao tốn 1 request |
 | **cache-clock** | Đồng hồ đếm ngược đến khi prompt cache bị nguội; có thể "giữ ấm" cache | `/keep warm`, `/keep off` | Đồng hồ: không. Giữ ấm: có (gửi ping định kỳ) |
+| **brain-dump** | Biến một prompt dài, lộn xộn thành prompt rõ ràng 4 phần (việc cần làm, lý do, giới hạn, thế nào là xong) trước khi gửi. Tự chạy với prompt đọc bằng giọng nói, prompt gõ tay thì chỉ chạy khi bạn yêu cầu | `/brain-dump <prompt>` hoặc mở đầu prompt bằng `??` | Có: 2 lượt gọi nhỏ (model `sonnet`) mỗi lần làm gọn prompt |
+| **switchboard** | Một danh sách mọi mod đang có: bật/tắt, ẩn panel, cập nhật, cài mod còn thiếu | `/mods` (hoặc `/switchboard`) | Không |
 
-> **Lưu ý:** `chat-handoff` cần `cache-clock` để dùng được tính năng "cache nguội thì gợi ý bàn giao". Nên cài cả hai.
+> **Lưu ý:** `chat-handoff` cần `cache-clock` để dùng được tính năng "cache nguội thì gợi ý bàn giao". Nên cài cả hai. Nút `Hide panel` của `switchboard` ẩn được thanh của `cache-clock` và `chat-handoff`, cùng khung của `helper-desk`.
 
 ---
 
@@ -62,6 +64,8 @@ Mở Claude Code (`claude` trong terminal) và gõ lần lượt trong ô chat:
 /plugin install chat-handoff@claude-code-mods
 /plugin install replay-theater@claude-code-mods
 /plugin install helper-desk@claude-code-mods
+/plugin install brain-dump@claude-code-mods
+/plugin install switchboard@claude-code-mods
 ```
 
 Nếu được hỏi phạm vi (scope), chọn **user** để mod chạy ở mọi dự án.
@@ -90,6 +94,14 @@ claude plugin install replay-theater@claude-code-mods --scope user
 claude plugin install helper-desk@claude-code-mods --scope user
 ```
 
+```powershell
+claude plugin install brain-dump@claude-code-mods --scope user
+```
+
+```powershell
+claude plugin install switchboard@claude-code-mods --scope user
+```
+
 > Cách gộp: `claude plugin install replay-theater --marketplace jenazu/claude-code-mods` sẽ tự thêm marketplace (nếu chưa có) rồi cài mod luôn.
 
 **Bước 3:** Thoát Claude Code rồi **mở một phiên mới** để mod được tải. Gõ `/plugin` để xem danh sách mod đã cài.
@@ -116,10 +128,10 @@ cd claude-code-mods
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 ```
 
-**Bước 3: Cài đúng 4 mod** (quan trọng: nếu chạy không có tham số, script sẽ cài **cả 9 mod**):
+**Bước 3: Cài đúng 6 mod** (quan trọng: nếu chạy không có tham số, script sẽ cài **cả 9 mod**):
 
 ```powershell
-.\install.ps1 -Mods cache-clock,chat-handoff,replay-theater,helper-desk
+.\install.ps1 -Mods cache-clock,chat-handoff,replay-theater,helper-desk,brain-dump,switchboard
 ```
 
 Script sẽ chép mỗi mod vào `%USERPROFILE%\.claude\skills\<tên-mod>` (hoặc vào `$env:CLAUDE_CONFIG_DIR\skills` nếu bạn có đặt biến này). Kết quả mong đợi:
@@ -129,6 +141,8 @@ installed cache-clock -> C:\Users\<bạn>\.claude\skills\cache-clock
 installed chat-handoff -> ...
 installed replay-theater -> ...
 installed helper-desk -> ...
+installed brain-dump -> ...
+installed switchboard -> ...
 Start a new Claude Code session to load them.
 ```
 
@@ -137,7 +151,7 @@ Start a new Claude Code session to load them.
 Trên macOS / Linux dùng:
 
 ```sh
-sh ./install.sh cache-clock chat-handoff replay-theater helper-desk
+sh ./install.sh cache-clock chat-handoff replay-theater helper-desk brain-dump switchboard
 ```
 
 **Bước 4:** Mở **phiên Claude Code mới**.
@@ -197,6 +211,37 @@ Giữ ấm **tốn usage** (mỗi chu kỳ gửi một ping ẩn). Nó tự dừ
 - Giá trị bí mật (mật khẩu, token, API key) được thay bằng `<REDACTED>`. Mục **Secrets needed** chỉ ghi *tên* biến cần có. **Vẫn nên đọc lại trước khi gửi cho người khác.**
 - Nếu `/handoff` bị plugin khác chiếm thì dùng `/handover`.
 
+### brain-dump
+
+- **Prompt gõ tay:** chỉ chạy khi bạn yêu cầu, dù prompt dài đến đâu. Gõ `/brain-dump <prompt>` hoặc mở đầu prompt bằng `??` (đặt `??` ở giữa prompt thì không có tác dụng).
+- **Prompt đọc bằng giọng nói (speech-to-text):** mod tự giữ lại và làm gọn. Muốn gửi nguyên văn thì mở đầu bằng `!!`.
+- Mod hỏi 2–3 câu ngắn về chỗ còn thiếu, rồi điền vào ô prompt một prompt 4 phần: việc cần làm, lý do, giới hạn, thế nào là xong. Bạn đọc, sửa, rồi **tự bấm Enter** để gửi.
+- Thử: gõ `?? sửa cái lỗi đăng nhập hôm qua với cả làm lại trang cài đặt cho đẹp hơn`.
+- Gõ `/brain-dump` hoặc `??` không kèm nội dung để xem cách dùng.
+- **Cách nhận biết giọng nói:** Claude Code không cho biết prompt được gõ hay đọc, nên mod đoán dựa trên chữ: từ 40 từ trở lên trên một dòng, không có code, đường dẫn hay danh sách, và có ít nhất hai dấu hiệu sau: từ đệm (`ừm`, `ờ`, `kiểu như`...), từ lặp liền nhau, hoặc từ 35 từ trở lên mà không có dấu chấm. Vì là đoán nên có thể nhầm: prompt gõ tay lộn xộn bị coi là giọng nói (dùng `!!`), hoặc ngược lại (dùng `??`).
+- Mỗi lúc chỉ làm gọn một prompt. Yêu cầu thứ hai gửi tới trong lúc đó sẽ bị từ chối.
+- **Tốn usage:** mỗi lần làm gọn gồm 2 lượt gọi nhỏ trên model `sonnet`.
+- Muốn tắt chế độ tự làm gọn prompt giọng nói: đặt `AUTO_FOR_VOICE = false` ở đầu file `hooks/register.ts` của mod (trong `%USERPROFILE%\.claude\skills\brain-dump`). Lưu ý cài lại sẽ ghi đè chỉnh sửa này.
+
+### switchboard
+
+- Gõ `/mods` để mở danh sách mọi mod đang chạy. Nếu `/mods` bị plugin khác chiếm thì dùng `/switchboard`.
+- Mỗi dòng có các nút:
+
+| Nút | Tác dụng |
+|---|---|
+| `● On` / `○ Off` | Bật/tắt mod. Giống `claude plugin enable/disable`: có hiệu lực ở **mọi** phiên chat, không chỉ phiên hiện tại |
+| `Hide panel` / `Show panel` | Mod vẫn bật nhưng ẩn khung hoặc thanh của nó. Panel bị ẩn giữ nguyên trạng thái cho tới khi bạn bấm hiện lại |
+| `Update to x.y.z` | Chỉ hiện khi marketplace có bản mới. Sau khi cập nhật cần khởi động lại Claude Code |
+| `Check for updates` | Tải lại thông tin các marketplace để tìm bản mới |
+| `Install` (mục `Not installed`) | Cài mod mà marketplace có nhưng bạn chưa cài. Mở phiên mới để dùng |
+| `Refresh` | Đọc lại danh sách |
+
+- Bản thân switchboard luôn bật (không tự tắt được).
+- Tắt một mod trong phiên đang mở có thể vẫn để lại thứ nó đã vẽ (ví dụ thanh phía trên ô prompt) cho tới khi mở phiên mới. Muốn dẹp ngay thì dùng `Hide panel`.
+- Mod cài theo Cách 2 hiện tên dạng `<tên-mod>@skills-dir`. Nút `Update` và mục `Not installed` chỉ dùng được với marketplace, nên với mod cài từ bản clone, hãy cập nhật theo mục 5.
+- Không gọi model. Chỉ `Check for updates`, `Update` và `Install` mới cần mạng.
+
 ---
 
 ## 5. Tắt, cập nhật, gỡ cài đặt
@@ -242,6 +287,10 @@ Sau mọi thay đổi, **mở phiên mới** để kiểm tra.
 | Khung helper-desk không tự mở | Chưa có subagent nào chạy (khung chỉ tự mở khi có subagent), hoặc cửa sổ quá hẹp (dưới 144 cột): kéo rộng ra hoặc gõ `/helper-desk` |
 | Không có gợi ý bàn giao khi cache nguội | Cần cài và bật `cache-clock`, và chat phải lớn hơn 50.000 token |
 | Mod hiện hai lần | Đã cài bằng cả hai cách: gỡ một bản |
+| brain-dump tự làm gọn một prompt gõ tay | Mod tưởng đó là prompt đọc bằng giọng nói: mở đầu prompt bằng `!!` để gửi nguyên văn |
+| brain-dump không làm gọn prompt đọc bằng giọng nói | Prompt ngắn hơn 40 từ hoặc quá "sạch": mở đầu bằng `??` |
+| `/mods` mở một thứ khác | Lệnh bị plugin khác chiếm: dùng `/switchboard` |
+| Đã tắt mod bằng switchboard nhưng thanh của nó vẫn hiện | Mở phiên mới, hoặc bấm `Hide panel` |
 
 ---
 
