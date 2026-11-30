@@ -1,7 +1,7 @@
 {
   "name": "switchboard",
-  "version": "0.1.0",
-  "description": "Type /mods to open one list of every mod you run. Switch each one on or off, hide its panel, and see new mods appear by themselves.",
+  "version": "0.2.0",
+  "description": "Type /mods to open one list of every mod you run. Switch each one on or off, hide its panel, update it when a newer version is out, and install the mods you do not have yet.",
   "author": {
     "name": "Cisco Vieira",
     "url": "https://github.com/FCisco95"

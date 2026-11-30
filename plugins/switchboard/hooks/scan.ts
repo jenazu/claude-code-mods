@@ -89,3 +89,105 @@ export const drawnBy = (trace: readonly { plugin: string; returned?: unknown }[]
 
   return ''
 }
+
+// A plugin a marketplace offers that is not installed, as `claude plugin list --json --available` gives it.
+export type AvailablePlugin = { id: string; name: string; marketplace: string; source: string; description: string }
+
+// `claude plugin list --json` gives an array; with `--available` it gives `{ installed, available }`.
+// Only plugins whose source is a folder inside the marketplace's own clone are kept as available:
+// those are the ones whose files can be read here to tell a mod from a plain plugin.
+export const parseFullList = (stdout: string): { installed: ListedPlugin[]; available: AvailablePlugin[] } => {
+  try {
+    const parsed = JSON.parse(stdout) as unknown
+    const keep = (list: unknown): ListedPlugin[] =>
+      Array.isArray(list) ? list.filter((p): p is ListedPlugin => typeof p?.id === 'string') : []
+
+    if (Array.isArray(parsed)) {
+      return { installed: keep(parsed), available: [] }
+    }
+
+    const { installed, available } = (parsed ?? {}) as { installed?: unknown; available?: unknown }
+    const offered = Array.isArray(available) ? available : []
+
+    return {
+      installed: keep(installed),
+      available: offered
+        .filter(
+          (p): p is { pluginId: string; name: string; marketplaceName: string; source: string; description?: unknown } =>
+            typeof p?.pluginId === 'string' &&
+            typeof p.name === 'string' &&
+            typeof p.marketplaceName === 'string' &&
+            typeof p.source === 'string' &&
+            p.source.startsWith('./'),
+        )
+        .map(p => ({
+          id: p.pluginId,
+          name: p.name,
+          marketplace: p.marketplaceName,
+          source: p.source,
+          description: typeof p.description === 'string' ? p.description : '',
+        })),
+    }
+  } catch {
+    return { installed: [], available: [] }
+  }
+}
+
+// `name@marketplace` -> `marketplace`
+export const marketplaceOf = (id: string) => (id.includes('@') ? id.slice(id.lastIndexOf('@') + 1) : '')
+
+// True when `latest` is a higher dotted version than `current` (`0.3.0` over `0.2.1`).
+export const isNewer = (latest: string, current: string): boolean => {
+  const a = latest.split(/[.+-]/).map(n => parseInt(n, 10) || 0)
+  const b = current.split(/[.+-]/).map(n => parseInt(n, 10) || 0)
+
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+
+    if (d !== 0) {
+      return d > 0
+    }
+  }
+
+  return false
+}
+
+// Where each marketplace is cloned, from `known_marketplaces.json`.
+export const marketplaceLocations = (json: string): Record<string, string> => {
+  try {
+    const parsed = JSON.parse(json) as Record<string, { installLocation?: unknown }>
+    const out: Record<string, string> = {}
+
+    for (const [name, entry] of Object.entries(parsed ?? {})) {
+      if (typeof entry?.installLocation === 'string') {
+        out[name] = entry.installLocation.replace(/\\/g, '/')
+      }
+    }
+
+    return out
+  } catch {
+    return {}
+  }
+}
+
+// The folder a marketplace's own `marketplace.json` gives a plugin, when it is a folder in the clone.
+export const sourceIn = (marketplaceJson: string, name: string): string => {
+  try {
+    const plugins = (JSON.parse(marketplaceJson) as { plugins?: unknown }).plugins
+    const found = Array.isArray(plugins) ? plugins.find(p => p?.name === name) : undefined
+
+    return typeof found?.source === 'string' && found.source.startsWith('./') ? found.source : ''
+  } catch {
+    return ''
+  }
+}
+
+export const versionOf = (manifest: string): string => {
+  try {
+    const version = (JSON.parse(manifest) as { version?: unknown }).version
+
+    return typeof version === 'string' ? version : ''
+  } catch {
+    return ''
+  }
+}

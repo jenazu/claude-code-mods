@@ -1,7 +1,7 @@
 {
   "name": "brain-dump",
-  "version": "0.1.0",
-  "description": "Holds back long, messy prompts, asks 2-3 questions about the gaps, then fills the prompt box with a clear four-part prompt (job, why, guardrails, done means).",
+  "version": "0.2.0",
+  "description": "Refines dictated prompts by itself, typed ones on request (/brain-dump or a ?? prefix): asks 2-3 questions about the gaps, then fills the prompt box with a clear four-part prompt (job, why, guardrails, done means).",
   "author": {
     "name": "Cisco Vieira",
     "url": "https://github.com/FCisco95"

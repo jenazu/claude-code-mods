@@ -34,13 +34,13 @@ The code is free under MIT. Claude access and model usage are separate; “no ex
 | Mod | Use it to… | Extra model calls |
 |---|---|---|
 | [**replay-theater**](plugins/replay-theater) | Review the last editing turn: `/replay`. | None |
-| [**switchboard**](plugins/switchboard) | Choose visible panels and enabled mods: `/mods`. | None |
+| [**switchboard**](plugins/switchboard) | Choose visible panels and enabled mods, update mods and install new ones: `/mods`. | None |
 | [**helper-desk**](plugins/helper-desk) | Follow tasks and subagents: `/helper-desk`. | None; agents still use normal usage. |
 | [**chat-inventory**](plugins/chat-inventory) | Track tools, skills and files: `/inventory`. | None |
 | [**cache-clock**](plugins/cache-clock) | See cache expiry; optionally keep it warm. | Timer: none. Keep warm: repeated requests. Requires Node.js. |
 | [**chat-handoff**](plugins/chat-handoff) | Prepare a fresh chat: `/handover`. | Chat fork, with Sonnet fallback; cold-cache re-cache can cost more. |
 | [**reflect**](plugins/reflect) | Choose where to save a standing rule. | One Haiku check per eligible prompt. |
-| [**brain-dump**](plugins/brain-dump) | Turn a rambling prompt into a draft to review. | Normally two Sonnet calls at 120+ words. |
+| [**brain-dump**](plugins/brain-dump) | Turn a rambling prompt into a draft to review. | Two Sonnet calls on a dictated prompt, or on `/brain-dump` / `??`. |
 | [**screen-share**](plugins/screen-share) | Mask matching text on screen: `/screen-share`. | None. Visual patterns, not anonymization. |
 
 Actual charges depend on your plan/provider, model, context and cache state. Keep warm is opt-in, consumes usage and is not a savings guarantee. Chat Handoff's cold-cache trigger depends on Cache Clock.
@@ -52,9 +52,9 @@ Cache Clock's timer reads the transcript using Node.js on PATH. Keep warm sends 
 
 Chat Handoff forks the chat, falling back to a Sonnet call when there is no snapshot. A cold cache can require a full re-cache. It offers a button before starting the fresh chat.
 
-Reflect checks eligible prompts of at least two words and at most 600 characters; commands/meta prompts are excluded. Saving requires a click. Its vault destination needs configuration. Brain-Dump normally uses two Sonnet calls for eligible composer prompts of **120 words or more**; `!!` bypasses refinement.
+Reflect checks eligible prompts of at least two words and at most 600 characters; commands/meta prompts are excluded. Saving requires a click. Its vault destination needs configuration. Brain-Dump refines prompts that read like dictation by itself (`!!` sends one as it is) and typed prompts only on request (`/brain-dump <prompt>` or a prompt starting with `??`), two Sonnet calls each time.
 
-Switchboard invokes local plugin commands. Inventory reflects the session events/transcript it can observe. Hiding a panel does not stop a mod's other behaviour or model calls.
+Switchboard invokes local plugin commands; only its `Check for updates`, `Update` and `Install` buttons reach the network. Inventory reflects the session events/transcript it can observe. Hiding a panel does not stop a mod's other behaviour or model calls.
 
 </details>
 
@@ -153,7 +153,7 @@ Each mod is an independent plugin folder: a manifest, `hooks/hooks.json` and Typ
 | Event-driven UI | [Replay handlers](plugins/replay-theater/hooks/register.tsx), [task cards](plugins/helper-desk/hooks/register.tsx); limited to the events the host exposes. |
 | Validation | Six mods contain test files. Historical README reports manual sessions and `claude plugin validate`; no retained version/platform test matrix. No product tests were run for this documentation change. |
 
-Still without recorded live acceptance: Chat Handoff's cold-cache offer, Brain-Dump's long-prompt hold and Reflect's `Save to vault`. `/handoff` may conflict with another plugin; use `/handover`. Switchboard can leave existing UI in an open chat after disabling a mod; use a new chat, or the mod's own toggle where available.
+Still without recorded live acceptance: Chat Handoff's cold-cache offer, Brain-Dump's dictation detection and hold and Reflect's `Save to vault`. `/handoff` may conflict with another plugin; use `/handover`. Switchboard can leave existing UI in an open chat after disabling a mod; use a new chat, or the mod's own toggle where available.
 
 For source changes, add the plugin folder and marketplace entry, validate it in a suitable Claude Code environment, and record the version/platform and outcome. [Verification notes and commit-based history](docs/portfolio/evidence.md) distinguish source inspection from tests and releases.
 

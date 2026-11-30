@@ -10,7 +10,7 @@
     {
       "name": "brain-dump",
       "source": "./plugins/brain-dump",
-      "description": "Turns a long, messy prompt into a clear four-part prompt before it is sent."
+      "description": "Refines dictated prompts by itself, typed ones on request (/brain-dump or ??): turns a long, messy prompt into a clear four-part prompt before it is sent."
     },
     {
       "name": "cache-clock",
@@ -50,7 +50,7 @@
     {
       "name": "switchboard",
       "source": "./plugins/switchboard",
-      "description": "Type /mods for one list of every mod you run: switch each on or off, hide its panel, and see new mods appear by themselves."
+      "description": "Type /mods for one list of every mod you run: switch each on or off, hide its panel, update it, and install mods you do not have yet."
     }
   ]
 }

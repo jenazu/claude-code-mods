@@ -1,18 +1,42 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// A prompt this long (in words) is treated as a brain dump.
-const MIN_WORDS = 120
-// Start a prompt with this to send it untouched.
-const BYPASS = '!!'
+import { looksDictated } from './voice'
+
+// Typed prompts: brain-dump runs only when you ask, with `/brain-dump <prompt>` or this prefix.
+export const TRIGGER = '??'
+// Dictated prompts (they read like speech-to-text) are refined by themselves; this prefix sends one as it is.
+export const BYPASS = '!!'
+// Set to false to stop refining dictated prompts by themselves.
+const AUTO_FOR_VOICE = true
 // Routing: judging gaps and restructuring is synthesis, not classification, so the Sonnet tier, not Haiku.
 const MODEL = 'sonnet'
 
+// The text after the `??` prefix, or undefined when the prompt does not ask for brain-dump.
+export const triggered = (text: string): string | undefined =>
+  text.trimStart().startsWith(TRIGGER) ? text.trimStart().slice(TRIGGER.length).trim() : undefined
+
+// What to do with a prompt typed at the composer.
+export type Route = { kind: 'refine'; text: string; isVoice: boolean } | { kind: 'send'; text: string }
+
+export const routeOf = (text: string, autoForVoice = AUTO_FOR_VOICE): Route => {
+  const asked = triggered(text)
+
+  if (asked !== undefined) {
+    return { kind: 'refine', text: asked, isVoice: false }
+  }
+
+  if (text.trimStart().startsWith(BYPASS)) {
+    return { kind: 'send', text: text.trimStart().slice(BYPASS.length).trimStart() }
+  }
+
+  return autoForVoice && looksDictated(text) ? { kind: 'refine', text, isVoice: true } : { kind: 'send', text }
+}
+
+// One refinement at a time: a second request while one runs is turned away.
+let isWorking = false
+
 type Question = { question: string; options: string[] }
 
-const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
-
-// Our own output carries these headings; seeing both means the prompt is already refined.
-const isStructured = (text: string) => /THE JOB/i.test(text) && /DONE MEANS/i.test(text)
 
 const parseQuestions = (raw: string): Question[] => {
   const start = raw.indexOf('[')
@@ -68,6 +92,8 @@ Rules:
 - Reply with the prompt only, no preamble, no code fences.`
 
 const refine = async ($: EngineInterface, original: string) => {
+  isWorking = true
+
   const restore = async (message: string) => {
     const box = await $.prompt.fill({ text: original })
 
@@ -134,30 +160,61 @@ const refine = async ($: EngineInterface, original: string) => {
   } catch (error) {
     await restore(`brain-dump failed: ${String(error)}. Your original prompt is back in the box.`)
   } finally {
+    isWorking = false
     $.ui.status(undefined)
   }
 }
 
+const HELP = `Type /brain-dump followed by your prompt, or start a prompt with ${TRIGGER}. A prompt that reads like dictation is refined by itself; start it with ${BYPASS} to send it as it is. Brain-dump asks 2-3 questions, then puts a clear prompt in the box for you to review and send.`
+
+// Starts a refinement, or says why it cannot.
+const start = ($: EngineInterface, text: string): string => {
+  if (!text) {
+    return HELP
+  }
+
+  if (isWorking) {
+    return 'brain-dump is already working on a prompt. Finish that one first.'
+  }
+
+  void refine($, text)
+
+  return 'brain-dump: answer the questions, then review and send the clear prompt.'
+}
+
 export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'brain-dump',
+      description: 'Turn a long, messy prompt into a clear four-part prompt (asks 2-3 questions first)',
+      argumentHint: '<your prompt>',
+    })
+
+    return next(e)
+  })
+
+  on('command.run', { command: 'brain-dump' }, ($, e) => ({ text: start($, e.args.trim()) }))
+
   on('prompt.submit', ($, e, next) => {
     const isUsersOwn = e.origin.kind === 'composer'
     const isPlain = !e.command && !e.isMeta && !e.attachments?.length
-
     if (!isUsersOwn || !isPlain) {
       return next(e)
     }
 
-    if (e.text.startsWith(BYPASS)) {
-      return next({ ...e, text: e.text.slice(BYPASS.length).trimStart() })
+    const route = routeOf(e.text)
+
+    if (route.kind === 'send') {
+      return route.text === e.text ? next(e) : next({ ...e, text: route.text })
     }
 
-    if (countWords(e.text) < MIN_WORDS || isStructured(e.text)) {
+    // A dictated prompt that arrives while another is being refined goes through untouched.
+    if (route.isVoice && isWorking) {
       return next(e)
     }
 
-    // Hold the prompt back; the refining runs on its own and refills the box.
-    void refine($, e.text)
+    const said = start($, route.text)
 
-    return { drop: 'brain-dump: long prompt held back. Answer the questions, then review and send the clear prompt.' }
+    return { drop: route.isVoice ? `brain-dump: this reads like dictation (start with ${BYPASS} to skip). ${said}` : said }
   })
 }
