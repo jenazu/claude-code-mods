@@ -66,9 +66,13 @@ Mở Claude Code (`claude` trong terminal) và gõ lần lượt trong ô chat:
 
 Nếu được hỏi phạm vi (scope), chọn **user** để mod chạy ở mọi dự án.
 
-> Cú pháp mà README của repo ghi là `/plugin install replay-theater --marketplace jenazu/claude-code-mods`. Nếu phiên bản Claude Code của bạn nhận cú pháp này thì dùng cũng được.
+Hoặc cài ngay từ terminal (ngoài Claude Code). Thêm marketplace trước (chỉ một lần):
 
-Hoặc cài ngay từ terminal (ngoài Claude Code), mỗi lệnh một mod:
+```powershell
+claude plugin marketplace add jenazu/claude-code-mods
+```
+
+Rồi cài mỗi lệnh một mod:
 
 ```powershell
 claude plugin install cache-clock@claude-code-mods --scope user
@@ -85,6 +89,8 @@ claude plugin install replay-theater@claude-code-mods --scope user
 ```powershell
 claude plugin install helper-desk@claude-code-mods --scope user
 ```
+
+> Cách gộp: `claude plugin install replay-theater --marketplace jenazu/claude-code-mods` sẽ tự thêm marketplace (nếu chưa có) rồi cài mod luôn.
 
 **Bước 3:** Thoát Claude Code rồi **mở một phiên mới** để mod được tải. Gõ `/plugin` để xem danh sách mod đã cài.
 
